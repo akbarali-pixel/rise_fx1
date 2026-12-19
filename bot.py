@@ -99,6 +99,7 @@ ROBOFOREX_URL = os.getenv("ROBOFOREX_URL", "https://rbfxdirect.com/ru/lk/?a=pmju
 ASTERIUM_URL = os.getenv(
     "ASTERIUM_URL", "https://app.asterium.uz/transfer/crypto/internal?id=9172472267"
 ).strip()
+NEWS_BROKER_URL = os.getenv("NEWS_BROKER_URL", "https://dupoin.pro/ou3exexw4").strip()
 YOUTUBE_URL = os.getenv("YOUTUBE_URL", "https://www.youtube.com/@RICE_FX").strip()
 INSTAGRAM_URL = os.getenv(
     "INSTAGRAM_URL", "https://www.instagram.com/tillo_risecomfx?stkn=MWcwdG9tdzM3eWFmMg=="
@@ -170,6 +171,11 @@ TEXT_DEFAULTS = {
     "bonus100": "2️⃣ <b>$100 bonus</b>\n\nVideoni ko'ring, so'ng havola orqali ro'yxatdan o'ting 👇",
     "dep2": "🔁 <b>2 marta depozitga 100% bonus</b>\n\nVideoni ko'ring 👇",
     "asterium": "🏦 <b>Asterium dan ro'yxatdan o'tish</b>\n\nVideolarni ketma-ket ko'ring 👇",
+    "newsbroker": (
+        "📰 <b>News Broker</b>\n\n"
+        '🔗 <a href="https://dupoin.pro/ou3exexw4">https://dupoin.pro/ou3exexw4</a>\n\n'
+        "⏳ Havola kamida 1 oy ishlaydi."
+    ),
     "vip": (
         "👑 <b>VIP Signal</b>\n\n"
         "1️⃣ Bizning havola orqali Born2Trade'da ro'yxatdan o'ting\n"
@@ -189,6 +195,7 @@ TEXT_LABELS = {
     "bonus100": "2️⃣ Bonus $100",
     "dep2": "🔁 2 marta depozit bonus",
     "asterium": "🏦 Asterium",
+    "newsbroker": "📰 News Broker",
     "vip": "👑 VIP Signal (VIP bo'lmaganlarga)",
 }
 
@@ -200,6 +207,7 @@ LINK_DEFAULTS = {
     "bonus": BONUS_URL,
     "roboforex": ROBOFOREX_URL,
     "asterium": ASTERIUM_URL,
+    "newsbroker": NEWS_BROKER_URL,
     "youtube": YOUTUBE_URL,
     "instagram": INSTAGRAM_URL,
     "copy_phone": COPY_PHONE,
@@ -211,6 +219,7 @@ LINK_LABELS = {
     "bonus": "🎁 Bonus / Born2Trade",
     "roboforex": "🏦 RoboForex",
     "asterium": "🏦 Asterium",
+    "newsbroker": "📰 News Broker",
     "youtube": "▶️ YouTube",
     "instagram": "📸 Instagram",
     "copy_phone": "📞 Copy trading telefoni",
@@ -693,6 +702,7 @@ def main_menu() -> InlineKeyboardMarkup:
     b.button(text="🏦 Asterium dan ro'yxatdan o'tish", callback_data="asterium")
     b.button(text="📚 Darslik", callback_data="lessons")
     b.button(text="🤖 Trading savollari (AI)", callback_data="ai")
+    b.button(text="📰 News Broker", callback_data="newsbroker")
     for cid, title in _custom:
         b.button(text=title[:60] or "•", callback_data=f"cb:{cid}")
     b.button(text="📞 Aloqa", callback_data="contact")
@@ -703,7 +713,7 @@ def main_menu() -> InlineKeyboardMarkup:
     if url_ok(link("instagram")):
         b.button(text="📸 Instagram", url=link("instagram"))
         socials += 1
-    sizes = [2] + [1] * (6 + len(_custom) + 1)
+    sizes = [2] + [1] * (7 + len(_custom) + 1)
     if socials == 2:
         sizes.append(2)
     elif socials == 1:
@@ -1318,6 +1328,16 @@ async def contact(cq: CallbackQuery) -> None:
         text,
         [("📍 Xaritada ko'rish", MAPS_URL), ("✍️ Admin (Telegram)", link("contact"))],
         "contact_info",
+    )
+
+
+@router.callback_query(F.data == "newsbroker")
+async def news_broker(cq: CallbackQuery) -> None:
+    await section(
+        cq,
+        render_text("newsbroker"),
+        [("📰 News Broker ochish", link("newsbroker"))],
+        "newsbroker_info",
     )
 
 
