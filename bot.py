@@ -177,14 +177,12 @@ TEXT_DEFAULTS = {
     "newsbroker": (
         "📰 <b>News Broker</b>\n\n"
         '🔗 <a href="https://dupoin.pro/ou3exexw4">https://dupoin.pro/ou3exexw4</a>\n\n'
-        "⏳ Bu brokerda kamida 1 oy ishlash kerak — stabil.\n"
         "✅ News da bitim (zdelka) ochish uchun broker kamida 1 oy ishlashi kerak.\n\n"
         "Pastdagi tugmalar orqali broker ga o'ting va signal kanalga qo'shiling 👇"
     ),
     "vip": (
         "👑 <b>VIP Signal</b>\n\n"
         '📢 Signal kanali: <a href="https://t.me/Ahmadjono_M">https://t.me/Ahmadjono_M</a>\n\n'
-        "⏳ Broker kamida 1 oy stabil ishlaydi.\n"
         "✅ Signal kanalga qo'shilish uchun brokerda kamida 1 oy ishlash kerak.\n\n"
         "Signal kanalga qo'shilish uchun pastdagi tugmani bosing 👇"
     ),
