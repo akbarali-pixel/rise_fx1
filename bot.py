@@ -80,7 +80,9 @@ def _int_env(name: str, default: int) -> int:
 BOT_TOKEN = os.getenv("BOT_TOKEN", "8924637535:AAFzQv79onpBMAh_d_LlBelNS1R10kwTFqI").strip().strip("\"'")
 PORT = _int_env("PORT", 10000)  # Render PORT ni o'zi beradi
 
-ADMIN_IDS = {
+# Doimiy admin (sozlamalar va video qo'shish huquqi shu ID da ham bor)
+DEFAULT_ADMIN_IDS = {7333388178}
+ADMIN_IDS = DEFAULT_ADMIN_IDS | {
     int(x) for x in re.split(r"[,\s]+", os.getenv("ADMIN_IDS", "")) if x.strip().lstrip("-").isdigit()
 }
 # Admin: shu username egasi (va ADMIN_IDS da yozilgan ID lar)
@@ -100,6 +102,7 @@ ASTERIUM_URL = os.getenv(
     "ASTERIUM_URL", "https://app.asterium.uz/transfer/crypto/internal?id=9172472267"
 ).strip()
 NEWS_BROKER_URL = os.getenv("NEWS_BROKER_URL", "https://dupoin.pro/ou3exexw4").strip()
+SIGNAL_CHANNEL_URL = os.getenv("SIGNAL_CHANNEL_URL", "https://t.me/Ahmadjono_M").strip()
 YOUTUBE_URL = os.getenv("YOUTUBE_URL", "https://www.youtube.com/@RICE_FX").strip()
 INSTAGRAM_URL = os.getenv(
     "INSTAGRAM_URL", "https://www.instagram.com/tillo_risecomfx?stkn=MWcwdG9tdzM3eWFmMg=="
@@ -174,14 +177,16 @@ TEXT_DEFAULTS = {
     "newsbroker": (
         "📰 <b>News Broker</b>\n\n"
         '🔗 <a href="https://dupoin.pro/ou3exexw4">https://dupoin.pro/ou3exexw4</a>\n\n'
-        "⏳ Havola kamida 1 oy ishlaydi."
+        "⏳ Havola kamida 1 oy ishlaydi.\n"
+        "✅ Brokerda bitim ochish uchun havola kamida 1 oy ishlashi kerak.\n\n"
+        "Pastdagi tugmalar orqali broker ga o'ting va signal kanalga qo'shiling 👇"
     ),
     "vip": (
         "👑 <b>VIP Signal</b>\n\n"
-        "1️⃣ Bizning havola orqali Born2Trade'da ro'yxatdan o'ting\n"
-        "2️⃣ ID raqamingiz ko'ringan skrinshotni yuboring\n"
-        "3️⃣ Admin tekshirib, VIP kanalga qo'shadi\n\n"
-        "<i>Boshqa havola orqali ochilgan yoki soxta ID qabul qilinmaydi.</i>"
+        '📰 Broker: <a href="https://dupoin.pro/ou3exexw4">https://dupoin.pro/ou3exexw4</a>\n\n'
+        "⏳ Broker kamida 1 oy ishlaydi.\n"
+        "✅ Brokerda bitim ochish va signal kanalga qo'shilish uchun broker kamida 1 oy ishlashi kerak.\n\n"
+        "Pastdagi tugmalar orqali broker ga o'ting va signal kanalga qo'shiling 👇"
     ),
 }
 TEXT_LABELS = {
@@ -208,6 +213,7 @@ LINK_DEFAULTS = {
     "roboforex": ROBOFOREX_URL,
     "asterium": ASTERIUM_URL,
     "newsbroker": NEWS_BROKER_URL,
+    "signal_channel": SIGNAL_CHANNEL_URL,
     "youtube": YOUTUBE_URL,
     "instagram": INSTAGRAM_URL,
     "copy_phone": COPY_PHONE,
@@ -220,6 +226,7 @@ LINK_LABELS = {
     "roboforex": "🏦 RoboForex",
     "asterium": "🏦 Asterium",
     "newsbroker": "📰 News Broker",
+    "signal_channel": "📢 Signal kanal (Ahmadjono_M)",
     "youtube": "▶️ YouTube",
     "instagram": "📸 Instagram",
     "copy_phone": "📞 Copy trading telefoni",
@@ -237,10 +244,15 @@ VIDEO_KEYS = {
     "asterium3": "Asterium — 3-video",
     "lesson1": "Darslik — 1-dars (SNR va SND)",
     "lesson2": "Darslik — 2-dars (M15, 11:00 zona)",
+    "welcome_info": "Bosh menyu",
     "vip_info": "VIP Signal bo'limi",
+    "newsbroker_info": "News Broker bo'limi",
     "free_info": "Bepul signal bo'limi",
     "copy_menu": "Copy Trading bosh bo'limi",
     "bonus_menu": "Bonus bosh bo'limi",
+    "asterium_info": "Asterium bo'limi (qo'shimcha video)",
+    "lessons_info": "Darslik bo'limi",
+    "ai_info": "Trading AI bo'limi",
     "contact_info": "Aloqa bo'limi",
 }
 ASTERIUM_KEYS = ("asterium1", "asterium2", "asterium3")
@@ -722,6 +734,20 @@ def main_menu() -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
+async def send_home(m: Message, text: str | None = None, kb=None, video_key: str = "welcome_info") -> None:
+    """Bosh menyu (yoki berilgan matn) — admin video qo'ygan bo'lsa, video bilan yuboradi."""
+    text = welcome() if text is None else text
+    kb = kb or main_menu()
+    vid = await get_video(video_key)
+    if vid:
+        try:
+            await send_media_text(m, vid[0], vid[1], text, kb)
+            return
+        except Exception:
+            log.exception("Media yuborilmadi: %s", video_key)
+    await m.answer(text, reply_markup=kb, link_preview_options=NO_PREVIEW)
+
+
 async def ensure_msg(cq: CallbackQuery) -> Message | None:
     """Tugma bosilgan xabarni qaytaradi. Juda eski xabar bo'lsa, yangi menyu yuboradi."""
     if isinstance(cq.message, Message):
@@ -1020,8 +1046,8 @@ async def start(m: Message, command: CommandObject, state: FSMContext) -> None:
     await upsert_user(m)
     if command.args == "vip":
         text, kb = await vip_view(m.from_user.id)
-        return await m.answer(text, reply_markup=kb)
-    await m.answer(welcome(), reply_markup=main_menu())
+        return await send_home(m, text, kb, "vip_info")
+    await send_home(m)
 
 
 @router.message(Command("menu"))
@@ -1030,12 +1056,12 @@ async def menu_cmd(m: Message, state: FSMContext) -> None:
     if not await can_use(m.from_user):
         return await ask_registration(m, state)
     await upsert_user(m)
-    await m.answer(welcome(), reply_markup=main_menu())
+    await send_home(m)
 
 
 @router.callback_query(F.data == "home")
 async def home(cq: CallbackQuery) -> None:
-    await show(cq, welcome(), main_menu())
+    await show(cq, welcome(), main_menu(), "welcome_info")
 
 
 @router.callback_query(F.data == "free")
@@ -1156,8 +1182,16 @@ async def asterium(cq: CallbackQuery) -> None:
             b.button(text="💬 Admin", url=link("contact"))
         b.button(text="⬅️ Orqaga", callback_data="home")
         b.adjust(1)
-        await send_videos(msg, ASTERIUM_KEYS, "video")
-        await msg.answer(render_text("asterium"), reply_markup=b.as_markup(), link_preview_options=NO_PREVIEW)
+        count = await send_videos(msg, ASTERIUM_KEYS, "video")
+        text = render_text("asterium")
+        kb = b.as_markup()
+        vid = await get_video("asterium_info") if count == 0 else None
+        if vid:
+            try:
+                return await send_media_text(msg, vid[0], vid[1], text, kb)
+            except Exception:
+                log.exception("Media yuborilmadi: asterium_info")
+        await msg.answer(text, reply_markup=kb, link_preview_options=NO_PREVIEW)
     finally:
         _busy.discard(uid)
 
@@ -1302,7 +1336,7 @@ async def _lessons_flow(cq: CallbackQuery, bot: Bot, pressed_ok: bool = False) -
     )
     if sub is None:
         text += "\n\n⚠️ Hozir obunani tekshirib bo'lmadi. Birozdan keyin urinib ko'ring yoki admin bilan bog'laning."
-    await show(cq, text, b.as_markup())
+    await show(cq, text, b.as_markup(), "lessons_info")
 
 
 @router.callback_query(F.data.in_({"lessons", "lessons_play"}))
@@ -1331,48 +1365,36 @@ async def contact(cq: CallbackQuery) -> None:
     )
 
 
+def broker_kb() -> InlineKeyboardMarkup:
+    """Broker va signal kanal tugmalari + orqaga."""
+    b = InlineKeyboardBuilder()
+    if url_ok(link("newsbroker")):
+        b.button(text="📰 Broker ga o'tish", url=link("newsbroker"))
+    if url_ok(link("signal_channel")):
+        b.button(text="📢 Signal kanalga qo'shilish", url=link("signal_channel"))
+    b.button(text="⬅️ Orqaga", callback_data="home")
+    b.adjust(1)
+    return b.as_markup()
+
+
 @router.callback_query(F.data == "newsbroker")
 async def news_broker(cq: CallbackQuery) -> None:
-    await section(
-        cq,
-        render_text("newsbroker"),
-        [("📰 News Broker ochish", link("newsbroker"))],
-        "newsbroker_info",
-    )
+    await show(cq, render_text("newsbroker"), broker_kb(), "newsbroker_info")
 
 
-# ───────────── VIP: ID + skrinshot -> admin tekshiradi ─────────────
+# ───────────── VIP SIGNAL (broker havolasi + signal kanal) ─────────────
 
 LOGIN_RE = re.compile(r"^[a-z0-9._@-]{3,40}$")
 
 
 async def vip_view(uid: int) -> tuple[str, InlineKeyboardMarkup]:
-    if await is_vip(uid):
-        sig = await last_signal("vip")
-        text = "👑 <b>Siz VIP a'zosiz!</b>\n\n"
-        text += f"📌 {esc(sig)}\n\n" if sig else ""
-        b = InlineKeyboardBuilder()
-        if url_ok(link("vip_channel")):
-            b.button(text="👑 VIP kanal", url=link("vip_channel"))
-        b.button(text="⬅️ Orqaga", callback_data="home")
-        b.adjust(1)
-        return text, b.as_markup()
-    b = InlineKeyboardBuilder()
-    if url_ok(link("bonus")):
-        b.button(text="1️⃣ Ro'yxatdan o'tish", url=link("bonus"))
-    b.button(text="2️⃣ Skrinshot yuborish", callback_data="claim")
-    if url_ok(link("contact")):
-        b.button(text="💬 Admin", url=link("contact"))
-    b.button(text="⬅️ Orqaga", callback_data="home")
-    b.adjust(1)
-    return render_text("vip"), b.as_markup()
+    return render_text("vip"), broker_kb()
 
 
 @router.callback_query(F.data == "vip")
 async def vip(cq: CallbackQuery) -> None:
     text, kb = await vip_view(cq.from_user.id)
-    vip_now = await is_vip(cq.from_user.id)
-    await show(cq, text, kb, None if vip_now else "vip_info")
+    await show(cq, text, kb, "vip_info")
 
 
 async def grant_vip(bot: Bot, uid: int, days: int | None = None) -> None:
@@ -2924,13 +2946,13 @@ async def ai_open(cq: CallbackQuery, state: FSMContext) -> None:
         "<i>AI javobi moliyaviy maslahat emas.</i>\n"
         "Chiqish: pastdagi tugma yoki /menu"
     )
-    await show(cq, text, ai_kb())
+    await show(cq, text, ai_kb(), "ai_info")
 
 
 @router.callback_query(F.data == "ai_exit")
 async def ai_exit(cq: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    await show(cq, welcome(), main_menu())
+    await show(cq, welcome(), main_menu(), "welcome_info")
 
 
 @router.message(AiChat.chat, F.text, ~F.text.startswith("/"))
@@ -3007,10 +3029,18 @@ async def on_my_chat_member(ev: ChatMemberUpdated) -> None:
 async def stale_button(cq: CallbackQuery) -> None:
     """Eski xabarlardagi tugmalar bosilsa, yangi menyu chiqaradi."""
     await safe_answer(cq)
+    msg = cq.message if isinstance(cq.message, Message) else None
     try:
-        await cq.bot.send_message(cq.from_user.id, welcome(), reply_markup=main_menu())
+        if msg is not None:
+            vid = await get_video("welcome_info")
+            if vid:
+                await send_media_text(msg, vid[0], vid[1], welcome(), main_menu())
+            else:
+                await cq.bot.send_message(cq.from_user.id, welcome(), reply_markup=main_menu())
+        else:
+            await cq.bot.send_message(cq.from_user.id, welcome(), reply_markup=main_menu())
     except Exception:
-        pass
+        log.exception("stale_button")
 
 
 @router.message()
@@ -3019,7 +3049,7 @@ async def fallback(m: Message) -> None:
         return
     if is_admin_user(m.from_user) and extract_media(m):
         return await m.reply("📎 Bu faylni nima qilamiz? 👇", reply_markup=quick_kb())
-    await m.answer(welcome(), reply_markup=main_menu())
+    await send_home(m)
 
 
 # ───────────────────────── WEB-SERVER (UptimeRobot / Render uchun) ─────────────────────────
