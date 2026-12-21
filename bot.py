@@ -177,8 +177,8 @@ TEXT_DEFAULTS = {
     "newsbroker": (
         "📰 <b>News Broker</b>\n\n"
         '🔗 <a href="https://dupoin.pro/ou3exexw4">https://dupoin.pro/ou3exexw4</a>\n\n'
-        "⏳ Broker kamida 1 oy ishlaydi, stabil ishlaydi.\n"
-        "✅ Brokerda kamida 1 oy ishlash kerak — stabil, News ga kirish uchun.\n\n"
+        "⏳ Bu brokerda kamida 1 oy ishlash kerak — stabil.\n"
+        "✅ News da bitim (zdelka) ochish uchun broker kamida 1 oy ishlashi kerak.\n\n"
         "Pastdagi tugmalar orqali broker ga o'ting va signal kanalga qo'shiling 👇"
     ),
     "vip": (
