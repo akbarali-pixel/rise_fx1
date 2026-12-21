@@ -177,12 +177,10 @@ TEXT_DEFAULTS = {
     "newsbroker": (
         "📰 <b>News Broker</b>\n\n"
         '🔗 <a href="https://dupoin.pro/ou3exexw4">https://dupoin.pro/ou3exexw4</a>\n\n'
-        "✅ News da bitim (zdelka) ochish uchun broker kamida 1 oy ishlashi kerak.\n\n"
-        "Pastdagi tugmalar orqali broker ga o'ting va signal kanalga qo'shiling 👇"
+        "✅ News da bitim (zdelka) ochish uchun broker kamida 1 oy ishlashi kerak."
     ),
     "vip": (
         "👑 <b>VIP Signal</b>\n\n"
-        '📢 Signal kanali: <a href="https://t.me/Ahmadjono_M">https://t.me/Ahmadjono_M</a>\n\n'
         "✅ Signal kanalga qo'shilish uchun brokerda kamida 1 oy ishlash kerak.\n\n"
         "Signal kanalga qo'shilish uchun pastdagi tugmani bosing 👇"
     ),
@@ -1364,24 +1362,22 @@ async def contact(cq: CallbackQuery) -> None:
 
 
 def broker_kb() -> InlineKeyboardMarkup:
-    """Broker va signal kanal tugmalari + orqaga."""
+    """News Broker tugmasi + orqaga."""
     b = InlineKeyboardBuilder()
     if url_ok(link("newsbroker")):
         b.button(text="📰 Broker ga o'tish", url=link("newsbroker"))
-    if url_ok(link("signal_channel")):
-        b.button(text="📢 Signal kanalga qo'shilish", url=link("signal_channel"))
     b.button(text="⬅️ Orqaga", callback_data="home")
     b.adjust(1)
     return b.as_markup()
 
 
 def signal_kb() -> InlineKeyboardMarkup:
-    """VIP Signal tugmalari: signal kanal (kerak bo'lsa VIP kanal) + orqaga."""
+    """VIP Signal tugmalari: signal kanal + admin + orqaga."""
     b = InlineKeyboardBuilder()
     if url_ok(link("signal_channel")):
         b.button(text="📢 Signal kanalga qo'shilish", url=link("signal_channel"))
-    if url_ok(link("vip_channel")):
-        b.button(text="👑 VIP kanal", url=link("vip_channel"))
+    if url_ok(link("contact")):
+        b.button(text="💬 Admin", url=link("contact"))
     b.button(text="⬅️ Orqaga", callback_data="home")
     b.adjust(1)
     return b.as_markup()
