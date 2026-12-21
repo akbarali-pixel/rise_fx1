@@ -178,15 +178,15 @@ TEXT_DEFAULTS = {
         "📰 <b>News Broker</b>\n\n"
         '🔗 <a href="https://dupoin.pro/ou3exexw4">https://dupoin.pro/ou3exexw4</a>\n\n'
         "⏳ Broker kamida 1 oy ishlaydi, stabil ishlaydi.\n"
-        "✅ News ga kirish uchun brokerda kamida 1 oy ishlash kerak.\n\n"
+        "✅ Brokerda kamida 1 oy ishlash kerak — stabil, News ga kirish uchun.\n\n"
         "Pastdagi tugmalar orqali broker ga o'ting va signal kanalga qo'shiling 👇"
     ),
     "vip": (
         "👑 <b>VIP Signal</b>\n\n"
-        '📰 Broker: <a href="https://dupoin.pro/ou3exexw4">https://dupoin.pro/ou3exexw4</a>\n\n'
-        "⏳ Broker kamida 1 oy ishlaydi.\n"
-        "✅ Brokerda bitim ochish va signal kanalga qo'shilish uchun broker kamida 1 oy ishlashi kerak.\n\n"
-        "Pastdagi tugmalar orqali broker ga o'ting va signal kanalga qo'shiling 👇"
+        '📢 Signal kanali: <a href="https://t.me/Ahmadjono_M">https://t.me/Ahmadjono_M</a>\n\n'
+        "⏳ Broker kamida 1 oy stabil ishlaydi.\n"
+        "✅ Signal kanalga qo'shilish uchun brokerda kamida 1 oy ishlash kerak.\n\n"
+        "Signal kanalga qo'shilish uchun pastdagi tugmani bosing 👇"
     ),
 }
 TEXT_LABELS = {
@@ -1377,6 +1377,18 @@ def broker_kb() -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
+def signal_kb() -> InlineKeyboardMarkup:
+    """VIP Signal tugmalari: signal kanal (kerak bo'lsa VIP kanal) + orqaga."""
+    b = InlineKeyboardBuilder()
+    if url_ok(link("signal_channel")):
+        b.button(text="📢 Signal kanalga qo'shilish", url=link("signal_channel"))
+    if url_ok(link("vip_channel")):
+        b.button(text="👑 VIP kanal", url=link("vip_channel"))
+    b.button(text="⬅️ Orqaga", callback_data="home")
+    b.adjust(1)
+    return b.as_markup()
+
+
 @router.callback_query(F.data == "newsbroker")
 async def news_broker(cq: CallbackQuery) -> None:
     await show(cq, render_text("newsbroker"), broker_kb(), "newsbroker_info")
@@ -1388,7 +1400,7 @@ LOGIN_RE = re.compile(r"^[a-z0-9._@-]{3,40}$")
 
 
 async def vip_view(uid: int) -> tuple[str, InlineKeyboardMarkup]:
-    return render_text("vip"), broker_kb()
+    return render_text("vip"), signal_kb()
 
 
 @router.callback_query(F.data == "vip")
