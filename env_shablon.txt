@@ -5,5 +5,5 @@ VIP_CHANNEL_URL=https://t.me/@asliddin2109
 VIP_CHANNEL_ID=6700790305
 VIP_DAYS=30 DAYS 
 CONTACT_URL=https://@asliddin2109
-BONUS_URL=https://client-lc.born2trade.com/links/go/14
+BONUS_URL=https://dupoin.pro/ou3exexw4
 

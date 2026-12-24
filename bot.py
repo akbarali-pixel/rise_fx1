@@ -96,7 +96,7 @@ LESSON_CHANNEL = os.getenv("LESSON_CHANNEL", "").strip()  # bo'sh bo'lsa bepul k
 VIP_CHANNEL_URL = os.getenv("VIP_CHANNEL_URL", "").strip()
 VIP_CHANNEL_ID = os.getenv("VIP_CHANNEL_ID", "").strip()
 CONTACT_URL = os.getenv("CONTACT_URL", "https://t.me/Riseadminfox").strip()
-BONUS_URL = os.getenv("BONUS_URL", "https://client-lc.born2trade.com/links/go/14").strip()
+BONUS_URL = os.getenv("BONUS_URL", "https://dupoin.pro/ou3exexw4").strip()
 ROBOFOREX_URL = os.getenv("ROBOFOREX_URL", "https://rbfxdirect.com/ru/lk/?a=pmju").strip()
 ASTERIUM_URL = os.getenv(
     "ASTERIUM_URL", "https://app.asterium.uz/transfer/crypto/internal?id=9172472267"
@@ -218,7 +218,7 @@ LINK_LABELS = {
     "free_channel": "📢 Bepul kanal",
     "vip_channel": "👑 VIP kanal havolasi",
     "contact": "💬 Admin (aloqa)",
-    "bonus": "🎁 Bonus / Born2Trade",
+    "bonus": "🎁 Bonus / Dupoin.trading",
     "roboforex": "🏦 RoboForex",
     "asterium": "🏦 Asterium",
     "newsbroker": "📰 News Broker",
@@ -1441,7 +1441,7 @@ async def claim_start(cq: CallbackQuery, state: FSMContext) -> None:
         return
     await state.set_state(Claim.shot)
     await msg.answer(
-        "📸 Born2Trade hisobingiz <b>ID raqami ko'ringan skrinshotni</b> rasm qilib yuboring.\n"
+        "📸 Dupoin.trading hisobingiz <b>ID raqami ko'ringan skrinshotni</b> rasm qilib yuboring.\n"
         "Rasm izohiga ID raqamingizni ham yozing.\n\nBekor qilish: /cancel"
     )
 

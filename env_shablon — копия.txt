@@ -5,5 +5,5 @@ VIP_CHANNEL_URL=https://t.me/+YOPIQ_VIP_KANAL_HAVOLASI
 VIP_CHANNEL_ID=-1001234567890
 VIP_DAYS=365
 CONTACT_URL=https://t.me/risefx_trade
-BONUS_URL=https://client-lc.born2trade.com/links/go/14
+BONUS_URL=https://dupoin.pro/ou3exexw4
 WEBAPP_URL=
