@@ -387,6 +387,10 @@ async def init_db() -> None:
         CREATE TABLE IF NOT EXISTS videos(
             key TEXT PRIMARY KEY, file_id TEXT, kind TEXT
         );
+        CREATE TABLE IF NOT EXISTS video_items(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            key TEXT, file_id TEXT, kind TEXT, ts INTEGER
+        );
         CREATE TABLE IF NOT EXISTS vip_requests(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             uid INTEGER, login TEXT UNIQUE, status TEXT, ts INTEGER, photo TEXT
@@ -432,6 +436,19 @@ async def init_db() -> None:
         CREATE INDEX IF NOT EXISTS idx_sig_kind ON signals(kind, id DESC);
         """
     )
+    # Eski "videos" jadvalidagi medialarni "video_items" ga ko'chirish (bir marta)
+    async with db.execute("SELECT COUNT(*) FROM video_items") as c:
+        _vi_n = (await c.fetchone())[0]
+    async with db.execute("SELECT COUNT(*) FROM videos") as c:
+        _old_n = (await c.fetchone())[0]
+    if _vi_n == 0 and _old_n > 0:
+        await db.execute(
+            "INSERT INTO video_items(key,file_id,kind,ts) "
+            "SELECT key,file_id,COALESCE(kind,'video'),? FROM videos "
+            "WHERE file_id IS NOT NULL AND file_id!='' ORDER BY rowid",
+            (int(time.time()),),
+        )
+        await db.execute("DELETE FROM videos")
     await db.commit()
 
 
@@ -556,24 +573,64 @@ async def last_signal(kind: str) -> str | None:
     return row[0] if row else None
 
 
-async def get_video(key: str) -> tuple[str, str] | None:
+async def get_videos(key: str) -> list[tuple[str, str]]:
+    """Kalitning barcha medialari (qo'shilish tartibida)."""
     for k in (key, FALLBACK.get(key)):
         if not k:
             continue
-        async with db.execute("SELECT file_id, kind FROM videos WHERE key=?", (k,)) as c:
-            row = await c.fetchone()
-        if row and row[0]:
-            return row[0], (row[1] or "video")
-    return None
+        async with db.execute(
+            "SELECT file_id, kind FROM video_items WHERE key=? ORDER BY id", (k,)
+        ) as c:
+            rows = await c.fetchall()
+        items = [(r[0], r[1] or "video") for r in rows if r[0]]
+        if items:
+            return items
+    return []
 
 
-async def save_video(key: str, file_id: str, kind: str) -> None:
-    await db.execute(
-        "INSERT INTO videos(key,file_id,kind) VALUES(?,?,?) "
-        "ON CONFLICT(key) DO UPDATE SET file_id=excluded.file_id, kind=excluded.kind",
-        (key, file_id, kind),
-    )
+async def get_video(key: str) -> tuple[str, str] | None:
+    items = await get_videos(key)
+    return items[0] if items else None
+
+
+async def count_videos(key: str) -> int:
+    async with db.execute("SELECT COUNT(*) FROM video_items WHERE key=?", (key,)) as c:
+        return (await c.fetchone())[0]
+
+
+async def save_video(key: str, file_id: str, kind: str) -> int:
+    """Yangi media qo'shadi (eskilari saqlanadi). Jami sonini qaytaradi."""
+    async with db.execute(
+        "SELECT 1 FROM video_items WHERE key=? AND file_id=?", (key, file_id)
+    ) as c:
+        dup = await c.fetchone()
+    if not dup:
+        await db.execute(
+            "INSERT INTO video_items(key,file_id,kind,ts) VALUES(?,?,?,?)",
+            (key, file_id, kind, int(time.time())),
+        )
+        await db.commit()
+    return await count_videos(key)
+
+
+async def delete_videos(key: str) -> int:
+    """Kalitning barcha medialarini o'chiradi. O'chganlar sonini qaytaradi."""
+    cur = await db.execute("DELETE FROM video_items WHERE key=?", (key,))
     await db.commit()
+    return cur.rowcount
+
+
+async def delete_video_at(key: str, idx: int) -> bool:
+    """Kalitning idx (1 dan boshlangan) raqamli mediasini o'chiradi."""
+    async with db.execute(
+        "SELECT id FROM video_items WHERE key=? ORDER BY id", (key,)
+    ) as c:
+        rows = await c.fetchall()
+    if idx < 1 or idx > len(rows):
+        return False
+    await db.execute("DELETE FROM video_items WHERE id=?", (rows[idx - 1][0],))
+    await db.commit()
+    return True
 
 
 async def ai_use(uid: int, limit: int) -> bool:
@@ -697,6 +754,37 @@ async def send_media_text(msg: Message, file_id: str, kind: str, text: str, kb) 
         await send_one(msg, file_id, kind, caption=text, kb=kb)
 
 
+async def send_items(msg: Message, items: list[tuple[str, str]], caption: str | None = None) -> int:
+    """Bitta kalitning hamma medialarini yuboradi (hammasi video bo'lsa — bitta albomda)."""
+    if not items:
+        return 0
+    try:
+        if len(items) >= 2 and all(kind == "video" for _, kind in items):
+            media = []
+            for i, (fid, _) in enumerate(items):
+                kw = {"media": fid}
+                if i == 0 and caption:
+                    kw["caption"] = caption
+                media.append(InputMediaVideo(**kw))
+            await msg.answer_media_group(media)
+        else:
+            for i, (fid, kind) in enumerate(items):
+                await send_one(msg, fid, kind, caption=caption if i == 0 else None)
+    except Exception:
+        log.exception("Media yuborilmadi")
+        return 0
+    return len(items)
+
+
+async def send_with_items(msg: Message, items: list[tuple[str, str]], text: str, kb) -> None:
+    """Media(lar) + matn + tugmalar. Bitta media bo'lsa izohga yoziladi, ko'p bo'lsa matn alohida."""
+    if len(items) == 1:
+        await send_media_text(msg, items[0][0], items[0][1], text, kb)
+        return
+    await send_items(msg, items)
+    await msg.answer(text, reply_markup=kb, link_preview_options=NO_PREVIEW)
+
+
 # ───────────────────────── UI ─────────────────────────
 
 
@@ -734,10 +822,10 @@ async def send_home(m: Message, text: str | None = None, kb=None, video_key: str
     """Bosh menyu (yoki berilgan matn) — admin video qo'ygan bo'lsa, video bilan yuboradi."""
     text = welcome() if text is None else text
     kb = kb or main_menu()
-    vid = await get_video(video_key)
-    if vid:
+    vids = await get_videos(video_key)
+    if vids:
         try:
-            await send_media_text(m, vid[0], vid[1], text, kb)
+            await send_with_items(m, vids, text, kb)
             return
         except Exception:
             log.exception("Media yuborilmadi: %s", video_key)
@@ -767,12 +855,10 @@ async def show(
     msg = await ensure_msg(cq)
     if msg is None:
         return
-    vid = media
-    if vid is None and video_key:
-        vid = await get_video(video_key)
-    if vid:
+    vids = [media] if media else (await get_videos(video_key) if video_key else [])
+    if vids:
         try:
-            await send_media_text(msg, vid[0], vid[1], text, kb)
+            await send_with_items(msg, vids, text, kb)
             try:
                 await msg.delete()
             except Exception:
@@ -810,20 +896,23 @@ async def section(
 
 
 async def send_videos(msg: Message, keys: tuple, label: str = "video") -> int:
-    """Bir nechta mediani yuboradi (hammasi video bo'lsa — albom). Yuborilganlar sonini qaytaradi."""
+    """Kalitlarning barcha medialarini yuboradi (hammasi video bo'lsa — albom). Yuborilganlar sonini qaytaradi."""
     items = []
     for i, key in enumerate(keys, 1):
-        v = await get_video(key)
-        if v:
-            items.append((i, v[0], v[1]))
+        for j, (fid, kind) in enumerate(await get_videos(key)):
+            items.append((fid, kind, f"{i}-{label}" if j == 0 else None))
     try:
-        if len(items) >= 2 and all(kind == "video" for _, _, kind in items):
-            await msg.answer_media_group(
-                [InputMediaVideo(media=fid, caption=f"{i}-{label}") for i, fid, _ in items]
-            )
+        if len(items) >= 2 and all(kind == "video" for _, kind, _ in items):
+            media = []
+            for fid, _, cap in items:
+                kw = {"media": fid}
+                if cap:
+                    kw["caption"] = cap
+                media.append(InputMediaVideo(**kw))
+            await msg.answer_media_group(media)
         else:
-            for i, fid, kind in items:
-                await send_one(msg, fid, kind, caption=f"{i}-{label}")
+            for fid, kind, cap in items:
+                await send_one(msg, fid, kind, caption=cap)
     except Exception:
         log.exception("Videolar yuborilmadi: %s", keys)
     return len(items)
@@ -1181,10 +1270,10 @@ async def asterium(cq: CallbackQuery) -> None:
         count = await send_videos(msg, ASTERIUM_KEYS, "video")
         text = render_text("asterium")
         kb = b.as_markup()
-        vid = await get_video("asterium_info") if count == 0 else None
-        if vid:
+        vids = await get_videos("asterium_info") if count == 0 else []
+        if vids:
             try:
-                return await send_media_text(msg, vid[0], vid[1], text, kb)
+                return await send_with_items(msg, vids, text, kb)
             except Exception:
                 log.exception("Media yuborilmadi: asterium_info")
         await msg.answer(text, reply_markup=kb, link_preview_options=NO_PREVIEW)
@@ -1606,8 +1695,8 @@ ADMIN_HELP = (
     "/export — foydalanuvchilar (CSV)\n"
     "/requests — kutilayotgan VIP so'rovlar\n"
     "/videos — media holati\n"
-    "/delvideo KALIT — mediani o'chirish\n"
-    "/setvideo KALIT — media qo'yish (media izohiga yozing yoki mediaga javob qilib yozing)\n"
+    "/delvideo KALIT — hamma mediani o'chirish (/delvideo KALIT N — faqat N-mediani)\n"
+    "/setvideo KALIT — media qo'shish (media izohiga yozing yoki javob qilib yozing, eskilari saqlanadi)\n"
     "/backup — baza zaxirasi\n"
     "/restore — zaxirani tiklash (zaxira fayliga izoh qilib yozing)\n"
     "/check — sozlamalar tekshiruvi\n"
@@ -1669,7 +1758,7 @@ async def stats_text() -> str:
         total, active, vips, regs, d1, d7 = [x or 0 for x in await c.fetchone()]
     async with db.execute("SELECT COUNT(*) FROM vip_requests WHERE status='pending'") as c:
         pend = (await c.fetchone())[0]
-    async with db.execute("SELECT COUNT(*) FROM videos") as c:
+    async with db.execute("SELECT COUNT(*) FROM video_items") as c:
         vids = (await c.fetchone())[0]
     async with db.execute(
         "SELECT COALESCE(SUM(n),0) FROM ai_usage WHERE day=?", (time.strftime("%Y-%m-%d"),)
@@ -1881,8 +1970,11 @@ async def cmd_setvideo_caption(m: Message) -> None:
     key = parts[1].lower() if len(parts) > 1 else ""
     if not got or key not in VIDEO_KEYS:
         return await m.answer("Izohga kalitni yozing.\n\n" + _setvideo_help())
-    await save_video(key, got[0], got[1])
-    await m.answer(f"✅ Saqlandi: <b>{esc(VIDEO_KEYS[key])}</b> — {MEDIA_LABELS.get(got[1], got[1])}")
+    n = await save_video(key, got[0], got[1])
+    await m.answer(
+        f"✅ Qo'shildi: <b>{esc(VIDEO_KEYS[key])}</b> — {MEDIA_LABELS.get(got[1], got[1])}\n"
+        f"Jami: <b>{n}</b> ta media (eskilari saqlanadi)"
+    )
 
 
 @router.message(F.text.startswith("/setvideo"), IsAdmin())
@@ -1894,8 +1986,11 @@ async def cmd_setvideo_reply(m: Message) -> None:
         return await m.answer(
             "Mediaga <b>javob qilib</b> yozing: <code>/setvideo KALIT</code>\n\n" + _setvideo_help()
         )
-    await save_video(key, got[0], got[1])
-    await m.answer(f"✅ Saqlandi: <b>{esc(VIDEO_KEYS[key])}</b> — {MEDIA_LABELS.get(got[1], got[1])}")
+    n = await save_video(key, got[0], got[1])
+    await m.answer(
+        f"✅ Qo'shildi: <b>{esc(VIDEO_KEYS[key])}</b> — {MEDIA_LABELS.get(got[1], got[1])}\n"
+        f"Jami: <b>{n}</b> ta media (eskilari saqlanadi)"
+    )
 
 
 @router.message(Command("videos"))
@@ -1904,14 +1999,16 @@ async def cmd_videos(m: Message) -> None:
         return
     lines = []
     for k, name in VIDEO_KEYS.items():
-        v = await get_video(k)
-        mark = f"✅ {MEDIA_LABELS.get(v[1], v[1])}" if v else "❌"
+        n = len(await get_videos(k))
+        mark = f"✅ {n} ta" if n else "❌"
         lines.append(f"{mark} <code>{k}</code> — {esc(name)}")
     await m.answer(
         "🎬 <b>Menyu media:</b>\n"
         + "\n".join(lines)
-        + "\n\nQo'yish: admin panel → Menyu media, yoki <code>/setvideo KALIT</code>"
-        + "\nO'chirish: <code>/delvideo KALIT</code>"
+        + "\n\nQo'shish: admin panel → Menyu media, yoki <code>/setvideo KALIT</code>"
+        + " (yangi media eskisiga qo'shiladi)"
+        + "\nBittasini o'chirish: <code>/delvideo KALIT N</code> (N — tartib raqami)"
+        + "\nHammasini o'chirish: <code>/delvideo KALIT</code>"
     )
 
 
@@ -1919,12 +2016,19 @@ async def cmd_videos(m: Message) -> None:
 async def cmd_delvideo(m: Message, command: CommandObject) -> None:
     if not admin_only(m):
         return
-    key = (command.args or "").strip().lower()
+    parts = (command.args or "").strip().lower().split()
+    key = parts[0] if parts else ""
     if not key:
-        return await m.answer("Foydalanish: /delvideo KALIT\nMasalan: /delvideo asterium1")
-    cur = await db.execute("DELETE FROM videos WHERE key=?", (key,))
-    await db.commit()
-    await m.answer("🗑 Media o'chirildi." if cur.rowcount else "Bunday kalit topilmadi.")
+        return await m.answer(
+            "Foydalanish: /delvideo KALIT — hammasini o'chirish\n"
+            "yoki /delvideo KALIT N — faqat N-mediani o'chirish\n"
+            "Masalan: /delvideo lesson1 2"
+        )
+    if len(parts) > 1:
+        ok = await delete_video_at(key, int(parts[1])) if parts[1].isdigit() else False
+        return await m.answer("🗑 Media o'chirildi." if ok else "Bunday media topilmadi.")
+    n = await delete_videos(key)
+    await m.answer(f"🗑 {n} ta media o'chirildi." if n else "Bunday kalit topilmadi.")
 
 
 # --- xabar yuborish ---
@@ -2225,10 +2329,11 @@ async def adm_media_got(m: Message, state: FSMContext) -> None:
     if key not in VIDEO_KEYS:
         await state.clear()
         return await m.answer("❌ Kalit topilmadi. /admin dan qayta boshlang.")
-    await save_video(key, got[0], got[1])
+    n = await save_video(key, got[0], got[1])
     await state.clear()
     await m.answer(
-        f"✅ Saqlandi: <b>{esc(VIDEO_KEYS[key])}</b> — {MEDIA_LABELS.get(got[1], got[1])}",
+        f"✅ Qo'shildi: <b>{esc(VIDEO_KEYS[key])}</b> — {MEDIA_LABELS.get(got[1], got[1])}\n"
+        f"Jami: <b>{n}</b> ta media (eskilari saqlanadi)",
         reply_markup=back_kb(f"adm:m:{key}", "⬅️ Shu bo'limga qaytish"),
     )
 
@@ -2430,14 +2535,15 @@ def quick_kb() -> InlineKeyboardMarkup:
 async def adm_media_list(cq: CallbackQuery) -> None:
     b = InlineKeyboardBuilder()
     for k, name in VIDEO_KEYS.items():
-        v = await get_video(k)
-        b.button(text=f"{'✅' if v else '❌'} {name}", callback_data=f"adm:m:{k}")
+        n = len(await get_videos(k))
+        b.button(text=f"{'✅ ' + str(n) + ' ta' if n else '❌'} {name}", callback_data=f"adm:m:{k}")
     b.button(text="⬅️ Orqaga", callback_data="adm:home")
     b.adjust(1)
     await adm_show(
         cq,
-        "🎬 <b>Menyu media</b>\n\n✅ — qo'yilgan, ❌ — yo'q.\n"
-        "Video, dumaloq video, ovozli xabar, audio, rasm yoki fayl qo'yish mumkin.\nBo'limni tanlang 👇",
+        "🎬 <b>Menyu media</b>\n\n✅ N ta — qo'yilgan medialar soni, ❌ — yo'q.\n"
+        "Yangi media eskisining ustiga yozilmaydi, qo'shiladi.\n"
+        "Video, dumaloq video, ovozli xabar, audio, rasm yoki fayl qo'shish mumkin.\nBo'limni tanlang 👇",
         b.as_markup(),
     )
 
@@ -2445,17 +2551,29 @@ async def adm_media_list(cq: CallbackQuery) -> None:
 async def adm_media_item(cq: CallbackQuery, key: str) -> None:
     if key not in VIDEO_KEYS:
         return await safe_answer(cq, "Topilmadi", show_alert=True)
-    v = await get_video(key)
-    status = f"✅ {MEDIA_LABELS.get(v[1], v[1])}" if v else "❌ qo'yilmagan"
+    vids = await get_videos(key)
+    if vids:
+        lines = "\n".join(
+            f"{i}. {MEDIA_LABELS.get(kind, kind)}" for i, (_, kind) in enumerate(vids, 1)
+        )
+        status = f"✅ {len(vids)} ta:\n{lines}"
+    else:
+        status = "❌ qo'yilmagan"
     text = (
         f"🎬 <b>{esc(VIDEO_KEYS[key])}</b>\n\n"
         f"Kalit: <code>{key}</code>\nHolat: {status}"
     )
     b = InlineKeyboardBuilder()
-    b.button(text="📤 Yangisini qo'yish", callback_data=f"adm:ms:{key}")
-    if v:
-        b.button(text="👁 Ko'rish", callback_data=f"adm:mv:{key}")
-        b.button(text="🗑 O'chirish", callback_data=f"adm:md:{key}")
+    b.button(text="➕ Yana qo'shish", callback_data=f"adm:ms:{key}")
+    if vids:
+        b.button(text="👁 Hammasini ko'rish", callback_data=f"adm:mv:{key}")
+        for i, (_, kind) in enumerate(vids, 1):
+            b.button(
+                text=f"🗑 {i}-{MEDIA_LABELS.get(kind, kind).split(' ', 1)[-1]}ni o'chirish",
+                callback_data=f"adm:md:{key}:{i}",
+            )
+        if len(vids) > 1:
+            b.button(text="🗑 Hammasini o'chirish", callback_data=f"adm:mx:{key}")
     b.button(text="⬅️ Orqaga", callback_data="adm:media")
     b.adjust(1)
     await adm_show(cq, text, b.as_markup())
@@ -2549,6 +2667,7 @@ async def adm_cb(cq: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     parts = (cq.data or "").split(":")
     act = parts[1] if len(parts) > 1 else "home"
     arg = parts[2] if len(parts) > 2 else ""
+    idx = parts[3] if len(parts) > 3 else ""
     if act != "bcgo":
         await state.clear()
     msg = cq.message if isinstance(cq.message, Message) else None
@@ -2572,26 +2691,33 @@ async def adm_cb(cq: CallbackQuery, state: FSMContext, bot: Bot) -> None:
         await state.update_data(key=arg)
         return await adm_show(
             cq,
-            f"📤 <b>{esc(VIDEO_KEYS[arg])}</b> uchun faylni yuboring:\n\n"
+            f"📤 <b>{esc(VIDEO_KEYS[arg])}</b> uchun yangi faylni yuboring "
+            "(eskilari saqlanadi, yangisi qo'shiladi):\n\n"
             "🎬 video • ⭕ dumaloq video • 🎤 ovozli xabar • 🎵 audio • 🖼 rasm • 📎 fayl\n\n"
             "Bekor qilish: /cancel",
             back_kb(f"adm:m:{arg}", "⬅️ Bekor qilish"),
         )
     if act == "mv":
-        v = await get_video(arg)
-        if not v or msg is None:
+        vids = await get_videos(arg)
+        if not vids or msg is None:
             return await safe_answer(cq, "Media yo'q", show_alert=True)
         await safe_answer(cq)
         try:
-            await send_one(msg, v[0], v[1], caption=f"👁 {esc(VIDEO_KEYS.get(arg, arg))}")
+            name = esc(VIDEO_KEYS.get(arg, arg))
+            for i, (fid, kind) in enumerate(vids, 1):
+                cap = f"👁 {name} ({i}/{len(vids)})"
+                await send_one(msg, fid, kind, caption=cap)
         except Exception as e:
             await msg.answer(f"❌ Yuborib bo'lmadi: {esc(str(e)[:150])}")
         return
-    if act == "md":
+    if act in ("md", "mx"):
         if arg in VIDEO_KEYS:
-            await db.execute("DELETE FROM videos WHERE key=?", (arg,))
-            await db.commit()
-            await safe_answer(cq, "🗑 O'chirildi")
+            if act == "mx" or not idx:
+                n = await delete_videos(arg)
+                await safe_answer(cq, f"🗑 {n} ta o'chirildi" if n else "Media yo'q")
+            else:
+                ok = await delete_video_at(arg, int(idx)) if idx.isdigit() else False
+                await safe_answer(cq, "🗑 O'chirildi" if ok else "Topilmadi")
         return await adm_media_item(cq, arg)
 
     # ── matnlar ──
@@ -2707,10 +2833,11 @@ async def adm_cb(cq: CallbackQuery, state: FSMContext, bot: Bot) -> None:
         got = extract_media(src)
         if arg not in VIDEO_KEYS or not got:
             return await safe_answer(cq, "Fayl topilmadi. Qaytadan yuboring.", show_alert=True)
-        await save_video(arg, got[0], got[1])
+        n = await save_video(arg, got[0], got[1])
         return await adm_show(
             cq,
-            f"✅ Saqlandi: <b>{esc(VIDEO_KEYS[arg])}</b> — {MEDIA_LABELS.get(got[1], got[1])}",
+            f"✅ Qo'shildi: <b>{esc(VIDEO_KEYS[arg])}</b> — {MEDIA_LABELS.get(got[1], got[1])}\n"
+            f"Jami: <b>{n}</b> ta media (eskilari saqlanadi)",
             back_kb(),
         )
     if act == "qb":
@@ -3038,11 +3165,7 @@ async def stale_button(cq: CallbackQuery) -> None:
     msg = cq.message if isinstance(cq.message, Message) else None
     try:
         if msg is not None:
-            vid = await get_video("welcome_info")
-            if vid:
-                await send_media_text(msg, vid[0], vid[1], welcome(), main_menu())
-            else:
-                await cq.bot.send_message(cq.from_user.id, welcome(), reply_markup=main_menu())
+            await send_home(msg)
         else:
             await cq.bot.send_message(cq.from_user.id, welcome(), reply_markup=main_menu())
     except Exception:
